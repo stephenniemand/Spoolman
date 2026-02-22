@@ -25,13 +25,52 @@ export interface QRCodePrintSettings {
   showContent?: boolean;
   showQRCodeMode?: "no" | "simple" | "withIcon";
   textSize?: number;
+  showManufacturerLogo?: boolean;
+  logoHeightMm?: number;
+  logoAlign?: "left" | "center" | "right";
+  showTitle?: boolean;
+  titleAreaHeightMm?: number; // Legacy field; no longer used.
+  titleTextSize?: number; // Legacy field; migrated to titleMaxTextSize.
+  titleMaxTextSize?: number;
+  titleFitToWidth?: boolean;
+  titleAlign?: "left" | "center" | "right";
+  qrCodeSizeMm?: number;
+  qrCodePosition?: "left" | "right";
+  qrCodeAlign?: "top" | "center" | "bottom";
+  infoAlign?: "left" | "center" | "right";
+  infoVerticalAlign?: "top" | "center" | "bottom";
   printSettings: PrintSettings;
 }
 
 export interface SpoolQRCodePrintSettings {
   template?: string;
+  titleTemplate?: string;
   filenameTemplate?: string;
   labelSettings: QRCodePrintSettings;
+}
+
+export function mergePrintPresets(
+  ...presetLists: Array<SpoolQRCodePrintSettings[] | undefined>
+): SpoolQRCodePrintSettings[] | undefined {
+  const merged: SpoolQRCodePrintSettings[] = [];
+  const seenIds = new Set<string>();
+  const hasUnloadedList = presetLists.some((list) => list === undefined);
+
+  for (const list of presetLists) {
+    if (!list) continue;
+    for (const preset of list) {
+      const id = preset.labelSettings?.printSettings?.id;
+      if (!id || seenIds.has(id)) continue;
+      seenIds.add(id);
+      merged.push(preset);
+    }
+  }
+
+  if (merged.length === 0 && hasUnloadedList) {
+    return undefined;
+  }
+
+  return merged;
 }
 
 export function useGetPrintSettings(settingKey = "print_presets"): SpoolQRCodePrintSettings[] | undefined {
@@ -50,11 +89,11 @@ export function useGetPrintSettings(settingKey = "print_presets"): SpoolQRCodePr
 
 export function useSetPrintSettings(
   settingKey = "print_presets",
-): (spoolQRCodePrintSettings: SpoolQRCodePrintSettings[]) => void {
+): (spoolQRCodePrintSettings: SpoolQRCodePrintSettings[]) => Promise<unknown> {
   const mut = useSetSetting(settingKey);
 
   return (spoolQRCodePrintSettings: SpoolQRCodePrintSettings[]) => {
-    mut.mutate(spoolQRCodePrintSettings);
+    return mut.mutateAsync(spoolQRCodePrintSettings);
   };
 }
 
@@ -94,13 +133,36 @@ function applyNewline(text: string): ReactElement[] {
 }
 
 function applyTextFormatting(text: string): ReactElement[] {
-  const regex = /\*\*([\w\W]*?)\*\*/g;
+  // Supports **bold** and ==inverted== blocks (can be mixed in one template).
+  const regex = /(\*\*[\w\W]*?\*\*|==[\w\W]*?==)/g;
   const parts = text.split(regex);
-  // Map over the parts and wrap matched text with <b> tags
   const elements = parts.map((part, index) => {
-    // Even index: outside asterisks, odd index: inside asterisks (to be bolded)
+    if (part.startsWith("**") && part.endsWith("**")) {
+      const content = part.slice(2, -2);
+      const node = applyTextFormatting(content);
+      return <b key={index}>{node}</b>;
+    }
+
+    if (part.startsWith("==") && part.endsWith("==")) {
+      const content = part.slice(2, -2);
+      const node = applyTextFormatting(content);
+      return (
+        <span
+          key={index}
+          style={{
+            backgroundColor: "#000",
+            color: "#fff",
+            padding: "0 0.6mm",
+            display: "inline-block",
+          }}
+        >
+          {node}
+        </span>
+      );
+    }
+
     const node = applyNewline(part);
-    return index % 2 === 0 ? <span key={index}>{node}</span> : <b key={index}>{node}</b>;
+    return <span key={index}>{node}</span>;
   });
   return elements;
 }

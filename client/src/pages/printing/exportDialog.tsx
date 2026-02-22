@@ -12,10 +12,15 @@ interface ExportDialogProps {
   printSettings: PrintSettings;
   setPrintSettings: (setPrintSettings: PrintSettings) => void;
   style?: string;
+  extraExportSettings?: ReactElement;
   extraSettings?: ReactElement;
   extraSettingsStart?: ReactElement;
   extraButtons?: ReactElement;
   zipFileTypeName: string;
+}
+
+interface PreviewNamedElementProps {
+  "data-aml-name"?: string;
 }
 
 const ExportDialog = ({
@@ -23,6 +28,7 @@ const ExportDialog = ({
   printSettings,
   setPrintSettings,
   style,
+  extraExportSettings,
   extraSettings,
   extraSettingsStart,
   extraButtons,
@@ -46,6 +52,44 @@ const ExportDialog = ({
   const itemHeight = Math.max(paperHeight - margin.top - margin.bottom, 0);
 
   const contentRef = useRef<HTMLDivElement>(null);
+
+  const previewExtension = exportFormat === "png" ? ".png" : ".aml";
+  const previewFilenameBasePx = 8;
+  const previewFilenameFontSizePx = Math.max(
+    1,
+    Math.round((previewFilenameBasePx / Math.max(previewScale, 0.01)) * 10) / 10,
+  );
+  const sanitizePreviewFilename = (value: string) => {
+    const trimmed = value.trim();
+    if (trimmed === "") {
+      return "";
+    }
+    return trimmed
+      .replace(/[<>:"/\\|?*\x00-\x1F]/g, "-")
+      .replace(/\s+/g, " ")
+      .replace(/\.+$/g, "");
+  };
+
+  const previewFilenameBases = (() => {
+    const usedNames = new Set<string>();
+    const names: string[] = [];
+    let idx = 1;
+    for (const item of items) {
+      const rawName = ((item.props as PreviewNamedElementProps | undefined)?.["data-aml-name"] ?? `label-${idx}`).trim();
+      const baseName = sanitizePreviewFilename(rawName) || `label-${idx}`;
+      let safeName = baseName;
+      let nameSuffix = 1;
+      while (usedNames.has(safeName)) {
+        safeName = `${baseName}${String(nameSuffix).padStart(2, "0")}`;
+        nameSuffix += 1;
+      }
+      usedNames.add(safeName);
+      names.push(safeName);
+      idx += 1;
+    }
+    return names;
+  })();
+  const zipFilename = `${exportFormat.toUpperCase()} ${zipFileTypeName} labels.zip`;
 
   const pageBlocks: ReactElement[][] = [];
   for (const item of items) {
@@ -73,35 +117,41 @@ const ExportDialog = ({
     });
 
     return (
-      <div
-        className="print-page"
-        key={pageIdx}
-        style={{
-          width: `${paperWidth}mm`,
-          height: `${paperHeight}mm`,
-          backgroundColor: "#FFF",
-          overflow: "hidden",
-        }}
-      >
+      <div key={pageIdx} style={{ marginBottom: "3mm" }}>
         <div
-          className="print-page-area"
+          className="print-page"
           style={{
-            height: `${paperHeight - margin.top - margin.bottom}mm`,
-            width: `${paperWidth - margin.left - margin.right}mm`,
-            marginTop: `${margin.top}mm`,
-            marginLeft: `${margin.left}mm`,
-            marginRight: `${margin.right}mm`,
-            marginBottom: `${margin.bottom}mm`,
+            width: `${paperWidth}mm`,
+            height: `${paperHeight}mm`,
+            backgroundColor: "#FFF",
+            overflow: "hidden",
           }}
         >
           <div
+            className="print-page-area"
             style={{
-              display: "flex",
-              flexWrap: "wrap",
+              height: `${paperHeight - margin.top - margin.bottom}mm`,
+              width: `${paperWidth - margin.left - margin.right}mm`,
+              marginTop: `${margin.top}mm`,
+              marginLeft: `${margin.left}mm`,
+              marginRight: `${margin.right}mm`,
+              marginBottom: `${margin.bottom}mm`,
             }}
           >
-            {itemDivs}
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+              }}
+            >
+              {itemDivs}
+            </div>
           </div>
+        </div>
+        <div style={{ marginTop: 2, fontSize: `${previewFilenameFontSizePx}px`, lineHeight: 1.2, opacity: 0.75 }}>
+          <code style={{ fontSize: `${previewFilenameFontSizePx}px`, fontWeight: 400 }}>
+            {`${previewFilenameBases[pageIdx] ?? `label-${pageIdx + 1}`}${previewExtension}`}
+          </code>
         </div>
       </div>
     );
@@ -341,6 +391,12 @@ const ExportDialog = ({
             flexDirection: "column",
           }}
         >
+          {exportAsZip && (
+            <div style={{ marginBottom: 8, fontSize: 13, lineHeight: 1.2, opacity: 0.75, padding: "0 4px" }}>
+              {t("printing.generic.zipFilenamePreview")}:{" "}
+              <code style={{ fontSize: "13px", fontWeight: 400 }}>{zipFilename}</code>
+            </div>
+          )}
           <div
             style={{
               transform: "translateZ(0)",
@@ -406,6 +462,7 @@ const ExportDialog = ({
                   </Checkbox>
                 </div>
               </Form.Item>
+              {extraExportSettings}
               <Form.Item label={t("printing.generic.exportDpi")} help={t("printing.generic.exportDpiHelp")}>
                 <Row>
                   <Col span={12}>

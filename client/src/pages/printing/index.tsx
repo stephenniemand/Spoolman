@@ -34,7 +34,7 @@ export const Printing = () => {
   return (
     <>
       <PageHeader
-        title={t("printing.qrcode.button")}
+        title={t("printing.qrcode.printSpoolTitle")}
         onBack={() => {
           const returnUrl = searchParams.get("return");
           if (returnUrl) {

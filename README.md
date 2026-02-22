@@ -38,3 +38,26 @@ Spoolman is a self-hosted web service designed to help you efficiently manage yo
 
 ## Installation
 Please see the [Installation page on the Wiki](https://github.com/Donkie/Spoolman/wiki/Installation) for details how to install Spoolman.
+
+## Syncing Manufacturer Logos
+Spoolman can bundle manufacturer logos locally for UI previews and label rendering.
+
+Run the sync script:
+
+```bash
+./scripts/sync_vendor_logos.sh
+```
+
+Defaults:
+- `SOURCE_REPO=MarksMakerSpace/filament-profiles`
+- `SOURCE_REF=main`
+- `TARGET_DIR=client/public/vendor-logos`
+
+Override any default if needed:
+
+```bash
+SOURCE_REPO=owner/repo SOURCE_REF=main ./scripts/sync_vendor_logos.sh
+```
+
+After syncing, use `Sync Logos` in the Manufacturers list to auto-map existing manufacturers to bundled logo paths.
+Matching normalizes casing and separators (for example `Bambu Lab`, `bambu-lab`, `BAMBU LAB`).

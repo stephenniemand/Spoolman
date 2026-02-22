@@ -31,10 +31,14 @@ export const FilamentExport = () => {
     }
   }, [filamentIds.length, navigate, selectionPath]);
 
+  const exportFilamentTitle = t("printing.qrcode.exportFilamentTitle");
+  const pageTitle =
+    exportFilamentTitle === "printing.qrcode.exportFilamentTitle" ? "Export Filament Labels" : exportFilamentTitle;
+
   return (
     <>
       <PageHeader
-        title={t("printing.qrcode.exportButton")}
+        title={pageTitle}
         onBack={() => {
           const returnUrl = searchParams.get("return");
           if (returnUrl) {

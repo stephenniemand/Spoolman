@@ -26,6 +26,56 @@ interface FilamentQRCodeExportDialogProps {
 
 const FilamentQRCodeExportDialog = ({ filamentIds }: FilamentQRCodeExportDialogProps) => {
   const t = useTranslate();
+  const currentPresetType = "filament";
+  const otherPresetType = "spool";
+  const defaultPresetName = t("printing.generic.defaultSettings");
+  const isDefaultPresetName = (name?: string) => {
+    const normalizedName = (name ?? "").trim().toLowerCase();
+    const normalizedDefault = defaultPresetName.trim().toLowerCase();
+    return normalizedName === normalizedDefault || normalizedName === "default";
+  };
+  const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const getNextPresetName = (baseName: string, presets: SpoolQRCodePrintSettings[]) => {
+    const trimmedBaseName = baseName.trim() || defaultPresetName;
+    const normalizedBaseName = trimmedBaseName.replace(/-\d{2}$/u, "");
+    const suffixPattern = new RegExp(`^${escapeRegExp(normalizedBaseName)}-(\\d{2})$`, "u");
+    let maxSuffix = 0;
+    for (const preset of presets) {
+      const presetName = (preset.labelSettings.printSettings?.name ?? "").trim();
+      const match = presetName.match(suffixPattern);
+      if (!match) continue;
+      maxSuffix = Math.max(maxSuffix, Number.parseInt(match[1], 10));
+    }
+    return `${normalizedBaseName}-${String(maxSuffix + 1).padStart(2, "0")}`;
+  };
+  const buildNewPreset = (id: string, name: string, sourcePreset?: SpoolQRCodePrintSettings): SpoolQRCodePrintSettings => {
+    const copiedSourcePrintSettings = sourcePreset?.labelSettings?.printSettings ?? {};
+    return {
+      ...sourcePreset,
+      labelSettings: {
+        ...sourcePreset?.labelSettings,
+        printSettings: {
+          ...copiedSourcePrintSettings,
+          id,
+          name,
+        },
+      },
+    };
+  };
+
+  const toPresetValue = (type: "spool" | "filament", id: string) => `${type}:${id}`;
+  const parsePresetValue = (value?: string): { type: "spool" | "filament"; id: string } | undefined => {
+    if (!value) return undefined;
+    const separatorIndex = value.indexOf(":");
+    if (separatorIndex < 0) return { type: currentPresetType, id: value };
+    const type = value.slice(0, separatorIndex);
+    const id = value.slice(separatorIndex + 1);
+    if ((type === currentPresetType || type === otherPresetType) && id) {
+      return { type, id };
+    }
+    return undefined;
+  };
+
   const baseUrlSetting = useGetSetting("base_url");
   const baseUrlRoot =
     baseUrlSetting.data?.value !== undefined && JSON.parse(baseUrlSetting.data?.value) !== ""
@@ -46,112 +96,174 @@ const FilamentQRCodeExportDialog = ({ filamentIds }: FilamentQRCodeExportDialogP
     undefined,
   );
 
-  const [localPresets, setLocalPresets] = useState<SpoolQRCodePrintSettings[] | undefined>();
-  const remotePresets = useGetPrintPresets("image_presets_filament");
-  const setRemotePresets = useSetPrintPresets("image_presets_filament");
+  const [localCurrentPresets, setLocalCurrentPresets] = useState<SpoolQRCodePrintSettings[] | undefined>();
+  const remoteSpoolPresets = useGetPrintPresets("image_presets");
+  const remoteFilamentPresets = useGetPrintPresets("image_presets_filament");
+  const setRemoteFilamentPresets = useSetPrintPresets("image_presets_filament");
 
-  const localOrRemotePresets = localPresets ?? remotePresets;
+  const currentPresets = localCurrentPresets ?? remoteFilamentPresets;
+  const otherPresets = remoteSpoolPresets ?? [];
 
-  const savePresetsRemote = () => {
-    if (!localPresets) return;
-    setRemotePresets(localPresets);
+  const savePresetsRemote = async () => {
+    if (!localCurrentPresets) return;
+    await setRemoteFilamentPresets(localCurrentPresets);
+    setLocalCurrentPresets(undefined);
   };
 
-  const addNewPreset = () => {
-    if (!localOrRemotePresets) return;
-    const newId = uuidv4();
-    const newPreset = {
+  const getSelectedPreset = () => {
+    const parsed = parsePresetValue(selectedPresetState);
+    if (!parsed) return undefined;
+    if (parsed.type === currentPresetType) {
+      return currentPresets?.find((settings) => settings.labelSettings.printSettings.id === parsed.id);
+    }
+    return otherPresets.find((settings) => settings.labelSettings.printSettings.id === parsed.id);
+  };
+
+  const promotePresetToCurrentType = (preset: SpoolQRCodePrintSettings): SpoolQRCodePrintSettings | undefined => {
+    if (!currentPresets) return;
+    const promotedPreset: SpoolQRCodePrintSettings = {
+      ...preset,
       labelSettings: {
+        ...preset.labelSettings,
         printSettings: {
-          id: newId,
-          name: t("printing.generic.newSetting"),
+          ...preset.labelSettings.printSettings,
+          id: uuidv4(),
         },
       },
     };
-    setLocalPresets([...localOrRemotePresets, newPreset]);
-    setSelectedPresetState(newId);
+    const nextPresets = [...currentPresets, promotedPreset];
+    setLocalCurrentPresets(nextPresets);
+    setSelectedPresetState(toPresetValue(currentPresetType, promotedPreset.labelSettings.printSettings.id));
+    return promotedPreset;
+  };
+
+  const addNewPreset = () => {
+    if (!currentPresets) return;
+    const newId = uuidv4();
+    const selectedPreset = getSelectedPreset();
+    const basePresetName = selectedPreset?.labelSettings.printSettings?.name ?? defaultPresetName;
+    const nextPresetName = getNextPresetName(basePresetName, currentPresets);
+    const newPreset = buildNewPreset(newId, nextPresetName, selectedPreset);
+    setLocalCurrentPresets([...currentPresets, newPreset]);
+    setSelectedPresetState(toPresetValue(currentPresetType, newId));
     return newPreset;
   };
   const duplicateCurrentPreset = () => {
-    if (!localOrRemotePresets) return;
+    if (!currentPresets) return;
     const newPreset = {
       ...curPreset,
       labelSettings: { ...curPreset.labelSettings, printSettings: { ...curPreset.labelSettings.printSettings } },
     };
     newPreset.labelSettings.printSettings.id = uuidv4();
-    setLocalPresets([...localOrRemotePresets, newPreset]);
-    setSelectedPresetState(newPreset.labelSettings.printSettings.id);
+    setLocalCurrentPresets([...currentPresets, newPreset]);
+    setSelectedPresetState(toPresetValue(currentPresetType, newPreset.labelSettings.printSettings.id));
   };
   const updateCurrentPreset = (newSettings: SpoolQRCodePrintSettings) => {
-    if (!localOrRemotePresets) return;
-    setLocalPresets(
-      localOrRemotePresets.map((presets) =>
-        presets.labelSettings.printSettings.id === newSettings.labelSettings.printSettings.id ? newSettings : presets,
-      ),
-    );
+    if (!currentPresets) return;
+    const parsed = parsePresetValue(selectedPresetState);
+    if (!parsed || parsed.type !== currentPresetType) {
+      promotePresetToCurrentType(newSettings);
+      return;
+    }
+
+    let foundPreset = false;
+    const nextPresets = currentPresets.map((presets) => {
+      if (presets.labelSettings.printSettings.id === parsed.id) {
+        foundPreset = true;
+        return newSettings;
+      }
+      return presets;
+    });
+    setLocalCurrentPresets(nextPresets);
+    if (!foundPreset) {
+      promotePresetToCurrentType(newSettings);
+    }
   };
   const deleteCurrentPreset = () => {
-    if (!localOrRemotePresets) return;
-    setLocalPresets(
-      localOrRemotePresets.filter((qPreset) => qPreset.labelSettings.printSettings.id !== selectedPresetState),
+    if (!currentPresets) return;
+    const parsed = parsePresetValue(selectedPresetState);
+    if (!parsed || parsed.type !== currentPresetType) return;
+    setLocalCurrentPresets(
+      currentPresets.filter((qPreset) => qPreset.labelSettings.printSettings.id !== parsed.id),
     );
     setSelectedPresetState(undefined);
   };
 
   let curPreset: SpoolQRCodePrintSettings;
-  if (localOrRemotePresets === undefined) {
+  if (currentPresets === undefined) {
     curPreset = {
       labelSettings: {
         printSettings: {
           id: "TEMP",
-          name: t("printing.generic.newSetting"),
+          name: defaultPresetName,
         },
       },
     };
   } else {
-    if (localOrRemotePresets.length === 0) {
-      const newSetting = addNewPreset();
-      if (!newSetting) {
-        console.error("Error adding new setting, this should never happen");
-        return;
-      }
-      localOrRemotePresets.push(newSetting);
-      curPreset = newSetting;
+    if (currentPresets.length === 0) {
+      const defaultId = uuidv4();
+      const defaultPreset = buildNewPreset(defaultId, defaultPresetName);
+      setLocalCurrentPresets([defaultPreset]);
+      setSelectedPresetState(toPresetValue(currentPresetType, defaultId));
+      curPreset = defaultPreset;
     } else {
-      if (!selectedPresetState) {
-        curPreset = localOrRemotePresets[0];
-        setSelectedPresetState(localOrRemotePresets[0].labelSettings.printSettings.id);
-      } else {
-        const foundSetting = localOrRemotePresets.find(
-          (settings) => settings.labelSettings.printSettings.id === selectedPresetState,
+      const parsedSelectedPreset = parsePresetValue(selectedPresetState);
+      if (parsedSelectedPreset && parsedSelectedPreset.type === otherPresetType) {
+        const importedPreset = otherPresets.find(
+          (settings) => settings.labelSettings.printSettings.id === parsedSelectedPreset.id,
+        );
+        if (importedPreset) {
+          curPreset = {
+            ...importedPreset,
+            labelSettings: {
+              ...importedPreset.labelSettings,
+              printSettings: { ...importedPreset.labelSettings.printSettings },
+            },
+          };
+        } else {
+          const preferredPreset =
+            currentPresets.find((settings) => isDefaultPresetName(settings.labelSettings.printSettings?.name)) ??
+            currentPresets[0];
+          curPreset = preferredPreset;
+          setSelectedPresetState(toPresetValue(currentPresetType, preferredPreset.labelSettings.printSettings.id));
+        }
+      } else if (parsedSelectedPreset) {
+        const foundSetting = currentPresets.find(
+          (settings) => settings.labelSettings.printSettings.id === parsedSelectedPreset.id,
         );
         if (foundSetting) {
           curPreset = foundSetting;
         } else {
-          curPreset = {
-            labelSettings: {
-              printSettings: {
-                id: "TEMP",
-                name: t("printing.generic.newSetting"),
-              },
-            },
-          };
+          const preferredPreset =
+            currentPresets.find((settings) => isDefaultPresetName(settings.labelSettings.printSettings?.name)) ??
+            currentPresets[0];
+          curPreset = preferredPreset;
+          setSelectedPresetState(toPresetValue(currentPresetType, preferredPreset.labelSettings.printSettings.id));
         }
+      } else {
+        const preferredPreset =
+          currentPresets.find((settings) => isDefaultPresetName(settings.labelSettings.printSettings?.name)) ??
+          currentPresets[0];
+        curPreset = preferredPreset;
+        setSelectedPresetState(toPresetValue(currentPresetType, preferredPreset.labelSettings.printSettings.id));
       }
     }
   }
 
+  const hasUnsavedChanges =
+    localCurrentPresets !== undefined &&
+    JSON.stringify(localCurrentPresets) !== JSON.stringify(remoteFilamentPresets ?? []);
+
   const [templateHelpOpen, setTemplateHelpOpen] = useState(false);
-  const template =
+  const titleTemplate = curPreset.titleTemplate ?? `==**{name}**== {color_hex}`;
+  const infoTemplate =
     curPreset.template ??
-    `**{vendor.name} - {name}
-#{id} - {material}**
+    `{material} ({article_number})
 {Diameter: {diameter} mm}
 {Weight: {weight} g}
 {Spool Weight: {spool_weight} g}
 {ET: {settings_extruder_temp} °C}
 {BT: {settings_bed_temp} °C}
-{Article: {article_number}}
 {{comment}}
 {comment}
 {vendor.comment}`;
@@ -221,16 +333,37 @@ const FilamentQRCodeExportDialog = ({ filamentIds }: FilamentQRCodeExportDialogP
             <Form.Item label={t("printing.generic.filamentImagePresets")}>
               <Flex gap={8}>
                 <Select
-                  value={selectedPresetState}
+                  value={
+                    selectedPresetState
+                      ? selectedPresetState.includes(":")
+                        ? selectedPresetState
+                        : toPresetValue(currentPresetType, selectedPresetState)
+                      : undefined
+                  }
                   onChange={(value) => {
+                    const parsed = parsePresetValue(value);
+                    if (!parsed) return;
                     setSelectedPresetState(value);
                   }}
                   options={
-                    localOrRemotePresets &&
-                    localOrRemotePresets.map((settings) => ({
-                      label: settings.labelSettings.printSettings?.name || t("printing.generic.defaultSettings"),
-                      value: settings.labelSettings.printSettings.id,
-                    }))
+                    currentPresets
+                      ? [
+                          {
+                            label: t("printing.generic.filamentImagePresets"),
+                            options: currentPresets.map((settings) => ({
+                              label: settings.labelSettings.printSettings?.name || t("printing.generic.defaultSettings"),
+                              value: toPresetValue(currentPresetType, settings.labelSettings.printSettings.id),
+                            })),
+                          },
+                          {
+                            label: t("printing.generic.spoolImagePresets"),
+                            options: otherPresets.map((settings) => ({
+                              label: settings.labelSettings.printSettings?.name || t("printing.generic.defaultSettings"),
+                              value: toPresetValue(otherPresetType, settings.labelSettings.printSettings.id),
+                            })),
+                          },
+                        ]
+                      : []
                   }
                 ></Select>
                 <Button
@@ -245,7 +378,7 @@ const FilamentQRCodeExportDialog = ({ filamentIds }: FilamentQRCodeExportDialogP
                   title={t("printing.generic.duplicateSettings")}
                   onClick={duplicateCurrentPreset}
                 />
-                {localOrRemotePresets && localOrRemotePresets.length > 1 && (
+                {currentPresets && currentPresets.length > 1 && (
                   <Popconfirm
                     title={t("printing.generic.deleteSettings")}
                     description={t("printing.generic.deleteSettingsConfirm")}
@@ -277,24 +410,39 @@ const FilamentQRCodeExportDialog = ({ filamentIds }: FilamentQRCodeExportDialogP
         items={items.map((filament) => ({
           value: useHTTPUrl ? `${baseUrlRoot}/filament/show/${filament.id}` : `WEB+SPOOLMAN:F-${filament.id}`,
           amlName: renderTemplateText(filenameTemplate, filament),
-          label: (
-            <p
-              style={{
-                padding: "1mm 1mm 1mm 0",
-                margin: 0,
-                whiteSpace: "pre-wrap",
-              }}
-            >
-              {renderLabelContents(template, filament)}
-            </p>
-          ),
+          vendor: filament.vendor,
+          title: <>{renderLabelContents(titleTemplate, filament)}</>,
+          label: <>{renderLabelContents(infoTemplate, filament)}</>,
           errorLevel: "H",
         }))}
-        extraSettings={
+        extraExportSettings={
+          <Form.Item label={t("printing.qrcode.filenameTemplate")} tooltip={t("printing.qrcode.filenameTemplateTooltipFilament")}>
+            <Input
+              value={filenameTemplate}
+              onChange={(newValue) => {
+                curPreset.filenameTemplate = newValue.target.value;
+                updateCurrentPreset(curPreset);
+              }}
+            />
+          </Form.Item>
+        }
+        extraTitleSettings={
+          <Form.Item label={t("printing.qrcode.titleTemplate")} tooltip={t("printing.qrcode.titleTemplateTooltipFilament")}>
+            <TextArea
+              value={titleTemplate}
+              rows={4}
+              onChange={(newValue) => {
+                curPreset.titleTemplate = newValue.target.value;
+                updateCurrentPreset(curPreset);
+              }}
+            />
+          </Form.Item>
+        }
+        extraInfoSettings={
           <>
-            <Form.Item label={t("printing.qrcode.template")}>
+            <Form.Item label={t("printing.qrcode.infoTemplate")}>
               <TextArea
-                value={template}
+                value={infoTemplate}
                 rows={8}
                 onChange={(newValue) => {
                   curPreset.template = newValue.target.value;
@@ -318,33 +466,25 @@ const FilamentQRCodeExportDialog = ({ filamentIds }: FilamentQRCodeExportDialogP
                 {t("actions.show")}
               </Button>
             </Text>
-            <Form.Item
-              label={t("printing.qrcode.filenameTemplate")}
-              tooltip={t("printing.qrcode.filenameTemplateTooltipFilament")}
-              style={{ marginTop: 12 }}
-            >
-              <Input
-                value={filenameTemplate}
-                onChange={(newValue) => {
-                  curPreset.filenameTemplate = newValue.target.value;
-                  updateCurrentPreset(curPreset);
-                }}
-              />
-            </Form.Item>
           </>
         }
         extraButtons={
           <>
             <Button
-              type="primary"
+              type={hasUnsavedChanges ? "primary" : "default"}
               size="large"
               icon={<SaveOutlined />}
-              onClick={() => {
-                savePresetsRemote();
-                messageApi.success(t("notifications.saveSuccessful"));
+              disabled={!hasUnsavedChanges}
+              onClick={async () => {
+                try {
+                  await savePresetsRemote();
+                  messageApi.success(t("notifications.saveSuccessful"));
+                } catch (error) {
+                  messageApi.error(error instanceof Error ? error.message : "Save failed");
+                }
               }}
             >
-              {t("printing.generic.saveSetting")}
+              {t("printing.generic.savePreset")}
             </Button>
           </>
         }
