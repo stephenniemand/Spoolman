@@ -338,7 +338,6 @@ const SpoolSelectModal = ({ description, initialSelectedIds, onExport, onPrint }
                 dataId: "filament.combined_name",
                 i18nkey: "spool.fields.filament_name",
                 width: 360,
-                ellipsis: true,
                 color: (record: ISpoolCollapsed) =>
                   record.filament.multi_color_hexes
                     ? {
@@ -354,7 +353,6 @@ const SpoolSelectModal = ({ description, initialSelectedIds, onExport, onPrint }
                 i18nkey: "spool.fields.material",
                 filterValueQuery: useSpoolmanMaterials(),
                 width: 140,
-                ellipsis: true,
               }),
               FilteredQueryColumn({
                 ...commonProps,
@@ -362,7 +360,6 @@ const SpoolSelectModal = ({ description, initialSelectedIds, onExport, onPrint }
                 i18ncat: "spool",
                 filterValueQuery: useSpoolmanLocations(),
                 width: 160,
-                ellipsis: true,
               }),
               FilteredQueryColumn({
                 ...commonProps,
@@ -370,7 +367,6 @@ const SpoolSelectModal = ({ description, initialSelectedIds, onExport, onPrint }
                 i18ncat: "spool",
                 filterValueQuery: useSpoolmanLotNumbers(),
                 width: 160,
-                ellipsis: true,
               }),
             ])}
           />

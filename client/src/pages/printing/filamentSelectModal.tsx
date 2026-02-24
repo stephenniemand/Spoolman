@@ -277,7 +277,6 @@ const FilamentSelectModal = ({ description, initialSelectedIds, onExport, onPrin
                 id: "vendor.name",
                 i18nkey: "filament.fields.vendor_name",
                 width: 200,
-                ellipsis: true,
                 filterValueQuery: useSpoolmanVendors(),
               }),
               SpoolIconColumn({
@@ -285,7 +284,6 @@ const FilamentSelectModal = ({ description, initialSelectedIds, onExport, onPrin
                 id: "name",
                 i18ncat: "filament",
                 width: 360,
-                ellipsis: true,
                 color: (record: IFilamentCollapsed) =>
                   record.multi_color_hexes
                     ? {
@@ -300,7 +298,6 @@ const FilamentSelectModal = ({ description, initialSelectedIds, onExport, onPrin
                 id: "material",
                 i18ncat: "filament",
                 width: 140,
-                ellipsis: true,
                 filterValueQuery: useSpoolmanMaterials(),
               }),
             ])}
