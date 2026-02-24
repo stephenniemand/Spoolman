@@ -241,9 +241,13 @@ Spool Weight: {filament.spool_weight} g
         baseUrlRoot={baseUrlRoot}
         useHTTPUrl={useHTTPUrl}
         setUseHTTPUrl={setUseHTTPUrl}
+        previewValues={{
+          default: "WEB+SPOOLMAN:S-{id}",
+          url: `${baseUrlRoot}/spool/show/{id}`,
+        }}
         extraSettingsStart={
           <>
-            <Form.Item label={t("printing.generic.settings")}>
+            <Form.Item label={t("printing.generic.spoolPrintPresets")}>
               <Flex gap={8}>
                 <Select
                   value={selectedPresetState}
