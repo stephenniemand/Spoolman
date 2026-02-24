@@ -98,6 +98,7 @@ async def find(
     ids: list[int] | None = None,
     vendor_name: str | None = None,
     vendor_id: int | Sequence[int] | None = None,
+    spool_count: int | Sequence[int] | None = None,
     name: str | None = None,
     material: str | None = None,
     article_number: str | None = None,
@@ -113,15 +114,27 @@ async def find(
 
     Returns a tuple containing the list of items and the total count of matching items.
     """
+    spool_count_subquery = (
+        select(models.Spool.filament_id.label("filament_id"), func.count(models.Spool.id).label("spool_count"))
+        .group_by(models.Spool.filament_id)
+        .subquery()
+    )
+    spool_count_expr = func.coalesce(spool_count_subquery.c.spool_count, 0)
+
     stmt = (
-        select(models.Filament)
+        select(models.Filament, spool_count_expr.label("spool_count"))
         .options(contains_eager(models.Filament.vendor))
         .join(models.Filament.vendor, isouter=True)
+        .join(spool_count_subquery, spool_count_subquery.c.filament_id == models.Filament.id, isouter=True)
     )
 
     stmt = add_where_clause_int_in(stmt, models.Filament.id, ids)
     stmt = add_where_clause_int_opt(stmt, models.Filament.vendor_id, vendor_id)
     stmt = add_where_clause_str(stmt, models.Vendor.name, vendor_name)
+    if spool_count is not None:
+        if isinstance(spool_count, int):
+            spool_count = [spool_count]
+        stmt = stmt.where(spool_count_expr.in_(spool_count))
     stmt = add_where_clause_str_opt(stmt, models.Filament.name, name)
     stmt = add_where_clause_str_opt(stmt, models.Filament.material, material)
     stmt = add_where_clause_str_opt(stmt, models.Filament.article_number, article_number)
@@ -129,25 +142,34 @@ async def find(
 
     total_count = None
 
-    if limit is not None:
-        total_count_stmt = stmt.with_only_columns(func.count(), maintain_column_froms=True)
-        total_count = (await db.execute(total_count_stmt)).scalar()
-
-        stmt = stmt.offset(offset).limit(limit)
-
     if sort_by is not None:
         for fieldstr, order in sort_by.items():
-            field = parse_nested_field(models.Filament, fieldstr)
+            if fieldstr == "spool_count":
+                field = spool_count_expr
+            else:
+                field = parse_nested_field(models.Filament, fieldstr)
             if order == SortOrder.ASC:
                 stmt = stmt.order_by(field.asc())
             elif order == SortOrder.DESC:
                 stmt = stmt.order_by(field.desc())
 
+    if limit is not None:
+        total_count_stmt = stmt.order_by(None).with_only_columns(
+            func.count(models.Filament.id),
+            maintain_column_froms=True,
+        )
+        total_count = (await db.execute(total_count_stmt)).scalar()
+        stmt = stmt.offset(offset).limit(limit)
+
     rows = await db.execute(
         stmt,
         execution_options={"populate_existing": True},
     )
-    result = list(rows.unique().scalars().all())
+    result: list[models.Filament] = []
+    for item, item_spool_count in rows.unique().all():
+        setattr(item, "spool_count", int(item_spool_count or 0))
+        result.append(item)
+
     if total_count is None:
         total_count = len(result)
 
@@ -219,6 +241,27 @@ async def find_article_numbers(
     stmt = select(models.Filament.article_number).distinct()
     rows = await db.execute(stmt)
     return [row[0] for row in rows.all() if row[0] is not None]
+
+
+async def find_spool_counts(
+    *,
+    db: AsyncSession,
+) -> list[int]:
+    """Find distinct spool counts per filament."""
+    spool_counts_stmt = select(func.count(models.Spool.id)).group_by(models.Spool.filament_id)
+    spool_count_rows = await db.execute(spool_counts_stmt)
+    spool_counts = {int(row[0]) for row in spool_count_rows.all()}
+
+    filament_without_spool_exists_stmt = (
+        select(models.Filament.id)
+        .where(~select(models.Spool.id).where(models.Spool.filament_id == models.Filament.id).exists())
+        .limit(1)
+    )
+    filament_without_spool_exists = (await db.execute(filament_without_spool_exists_stmt)).scalar() is not None
+    if filament_without_spool_exists:
+        spool_counts.add(0)
+
+    return sorted(spool_counts)
 
 
 async def find_by_color(
